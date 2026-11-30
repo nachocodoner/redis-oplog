@@ -189,7 +189,7 @@ Meteor.methods({
         if (!readerSocket) throw new Error('Only the reader has a listener socket for this test');
         renameSync(readerSocket + '.offline', readerSocket);
     },
-    holdNextReload() {
+    holdNextReload(failFirst = false) {
         const observers = itemObservers();
         if (reloadGate || observers.length !== 1) throw new Error('Expected one active observer');
         const { cursor } = observers[0]._observeDriver.observableCollection;
@@ -215,6 +215,7 @@ Meteor.methods({
         listener.on('message', onMessage);
         cursor.fetchAsync = async function (...args) {
             gate.started++;
+            if (failFirst && gate.started === 1) throw new Error('Injected recovery read failure');
             const documents = await fetch.apply(this, args);
             const ids = documents.map(doc => doc._id).sort();
             gate.reads.push(ids);

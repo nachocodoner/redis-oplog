@@ -141,6 +141,33 @@ module.exports = async function boundaries(browser, readerUrl, writerUrl, mode) 
         }
     }
 
+    async function failedRecoveryRead() {
+        const group = 'recovery-retry';
+        await subscribe(group);
+        await client.waitForFunction(() => boundarySub.ready());
+        await client.evaluate(() => { window.probeSub = crossInstance.subscribe('channelProbes'); });
+        await client.waitForFunction(() => probeSub.ready());
+        try {
+            await reader('holdNextReload', true);
+            await reconnect(false, async () => {
+                assert.equal(await publish(group, group + '-missed'), 0);
+                assert.equal(await publish('probe', 'healthy-missed'), 0);
+            });
+            await client.waitForFunction(() => !!crossInstance.probes.findOne('healthy-missed'));
+            await waitFor('failed observer reached its retry', async () => (await status()).started, 2);
+            assert.equal((await status()).completed, 0);
+            assert.deepEqual(await rows(), []);
+            await reader('releaseReload');
+            await waitFor('retried observer caught up', rows, expected([group + '-missed']));
+            await waitFor('connect hook after successful retry', async () => (await status()).completed, 1);
+        } finally {
+            await reader('clearReloadGate');
+            await stop();
+            await client.evaluate(() => probeSub.stop());
+            await waitFor('retry observers released', counts, [0, 0]);
+        }
+    }
+
     async function startProbe(id) {
         // One browser clock spans the writer RPC, Redis delivery, DDP and local Minimongo callback.
         const recipients = await client.evaluate(id => {
@@ -260,7 +287,10 @@ module.exports = async function boundaries(browser, readerUrl, writerUrl, mode) 
         assert.equal(a.role, 'reader');
         assert.equal(b.role, 'writer');
         assert.notEqual(a.pid, b.pid);
-        if (!mode) await initialHandoff(false);
+        if (!mode) {
+            await failedRecoveryRead();
+            await initialHandoff(false);
+        }
         if (!mode || mode === '--initial-handoff') {
             await initialHandoff(true);
             await failedInitialRead();

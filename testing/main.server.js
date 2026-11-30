@@ -6,6 +6,8 @@ import '../lib/processors/testing';
 import '../lib/redis/testing';
 import './initial_add';
 import './sorted_observers.server';
+import './validated_mutations.server';
+import './synthetic_projection.server';
 import './upsert_observers.server';
 import './collection_hooks.server';
 import './observe_callbacks.server';

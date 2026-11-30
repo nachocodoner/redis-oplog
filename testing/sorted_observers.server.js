@@ -1,5 +1,7 @@
 import { assert } from 'chai';
 import { Mongo } from 'meteor/mongo';
+import { Config } from 'meteor/cultofcoders:redis-oplog';
+import subscriptionManager from 'meteor/cultofcoders:redis-oplog/lib/redis/RedisSubscriptionManager';
 import { LocalCollection } from 'meteor/minimongo';
 
 const rows = new Mongo.Collection('sorted_observer_contract');
@@ -92,19 +94,126 @@ describe('Sorted observers', function () {
         }
     });
 
-    if (LocalCollection._createCollator) {
-        it('delegates a sorted locale-aware selector and returns the Mongo membership', async function () {
-            await rows.insertAsync({ _id: 'one', label: 'Apple' });
-            await rows.insertAsync({ _id: 'two', label: 'apple' });
-            const cursor = rows.find({ label: 'apple' }, { sort: { label: 1 }, collation: { locale: 'en', strength: 2 } });
-            const ids = [];
-            const handle = await cursor.observeChanges({ added(id) { ids.push(id); } });
-            try {
-                assert.equal(handle._multiplexer._observeDriver.constructor.name, 'PollingObserveDriver');
-                assert.deepEqual(ids.sort(), ['one', 'two']);
-            } finally {
-                await handle.stop();
-            }
+    it('advances a combined skip/limit window when a skipped row leaves the selector', async function () {
+        for (const [rank, _id] of ['a', 'b', 'c'].entries()) {
+            await rows.insertAsync({ _id, rank, active: true }, { pushToRedis: false });
+        }
+        const cursor = rows.find({ active: true }, { sort: { rank: 1 }, skip: 1, limit: 1 });
+        const visible = new Set();
+        const handle = await cursor.observeChanges({
+            added(id) { visible.add(id); }, removed(id) { visible.delete(id); },
         });
+        try {
+            assert.deepEqual([...visible], ['b']);
+            await rows.updateAsync('a', { $set: { active: false } }, { optimistic: true });
+            assert.deepEqual([...visible], ['c']);
+            assert.deepEqual([...visible], (await cursor.fetchAsync()).map(row => row._id));
+        } finally {
+            await handle.stop();
+        }
+    });
+
+    it('reconciles a top row after a rename, an external update with unknown fields, and a replacement', async function () {
+        const seed = { pushToRedis: false };
+        await rows.insertAsync({ _id: 'a', rank: 3, nextRank: 1 }, seed);
+        await rows.insertAsync({ _id: 'b', rank: 2 }, seed);
+        const cursor = rows.find({}, { sort: { rank: -1 }, limit: 1 });
+        const visible = new Set();
+        let notifyAdd, notifyChange;
+        const handle = await cursor.observeChanges({
+            added(id) { visible.add(id); notifyAdd?.(id); },
+            changed(id, fields) { notifyChange?.(fields); },
+            removed(id) { visible.delete(id); },
+        });
+        try {
+            assert.deepEqual([...visible], ['a']);
+            await rows.updateAsync('a', { $rename: { nextRank: 'rank' } }, { optimistic: true });
+            assert.deepEqual([...visible], ['b']);
+
+            await rows.rawCollection().updateOne({ _id: 'b' }, { $set: { rank: 0 } });
+            const added = new Promise(resolve => { notifyAdd = resolve; });
+            await Config.pubSubManager.publish(rows._name, { e: 'u', d: { _id: 'b' }, f: [] });
+            assert.equal(await added, 'a');
+            assert.deepEqual([...visible], ['a']);
+
+            await rows.rawCollection().updateOne({ _id: 'a' }, { $set: { label: 'retained' } });
+            const changed = new Promise(resolve => { notifyChange = resolve; });
+            await Config.pubSubManager.publish(rows._name, { e: 'u', d: { _id: 'a' } });
+            assert.deepEqual(await changed, { label: 'retained' });
+
+            await rows.updateAsync('a', { label: 'unranked' }, { optimistic: true });
+            assert.deepEqual([...visible], ['b']);
+            assert.deepEqual([...visible], (await cursor.fetchAsync()).map(row => row._id));
+        } finally {
+            await handle.stop();
+        }
+    });
+
+    it('lets recovery finish while an optimistic write awaits its retained-row callback', async function () {
+        this.timeout(10000);
+        await rows.insertAsync({ _id: 'held', rank: 1 }, { pushToRedis: false });
+        let enter, release;
+        const entered = new Promise(resolve => { enter = resolve; });
+        const held = new Promise(resolve => { release = resolve; });
+        const handle = await rows.find({}, { sort: { rank: 1 }, limit: 1 }).observeChanges({
+            async changed() { enter(); await held; },
+        });
+        let returned = false, watchdog;
+        try {
+            const update = rows.updateAsync('held', { $set: { note: 'new' } }, { optimistic: true })
+                .then(() => { returned = true; });
+            await entered;
+            // The callback can await application work. Recovery only needs the store update.
+            let timedOut = false;
+            watchdog = setTimeout(() => { timedOut = true; release(); }, 5000);
+            await subscriptionManager.reloadSubscribers();
+            assert.isFalse(timedOut, 'recovery waited for application callback');
+            const returnedWhileHeld = returned;
+            release();
+            await update;
+            assert.isFalse(returnedWhileHeld);
+        } finally {
+            clearTimeout(watchdog);
+            release();
+            await handle.stop();
+        }
+    });
+
+    it('observes a range of IDs through the collection channel', async function () {
+        const ids = [];
+        const handle = await rows.find({ _id: { $gt: 'b' } }).observeChanges({ added(id) { ids.push(id); } });
+        try {
+            for (const _id of ['a', 'c']) await rows.insertAsync({ _id }, { optimistic: true });
+            assert.deepEqual(ids, ['c']);
+        } finally {
+            await handle.stop();
+        }
+    });
+
+    if (LocalCollection._createCollator) {
+        for (const sorted of [false, true]) {
+            it('delegates a locale-aware selector ' + (sorted ? 'with' : 'without') + ' a sort', async function () {
+                await rows.insertAsync({ _id: 'one', label: 'Apple' }, { pushToRedis: false });
+                const options = { collation: { locale: 'en', strength: 2 } };
+                if (sorted) options.sort = { label: 1 };
+                const cursor = rows.find({ label: 'apple' }, options);
+                const visible = new Set();
+                let changed;
+                const update = new Promise(resolve => { changed = resolve; });
+                const handle = await cursor.observeChanges({
+                    added(id) { visible.add(id); }, removed(id) { visible.delete(id); },
+                    changed(id) { changed(id); },
+                });
+                try {
+                    assert.equal(handle._multiplexer._observeDriver.constructor.name, 'PollingObserveDriver');
+                    assert.deepEqual([...visible], ['one']);
+                    await rows.updateAsync('one', { $set: { note: 'updated' } });
+                    assert.equal(await update, 'one');
+                    assert.deepEqual([...visible], (await cursor.fetchAsync()).map(row => row._id));
+                } finally {
+                    await handle.stop();
+                }
+            });
+        }
     }
 });
