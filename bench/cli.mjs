@@ -21,6 +21,7 @@ const { values: args } = parseArgs({
     warmup: { type: "string" },
     operations: { type: "string" },
     rate: { type: "string" },
+    "concurrent-recovery": { type: "boolean" },
     details: { type: "boolean" },
     queries: { type: "boolean" },
     gc: { type: "boolean" },
@@ -33,6 +34,7 @@ if (args.help) {
   --pairs N                     independent process pairs (default 5 with --base)
   --clients N --documents N --warmup N --operations N
   --rate writes-per-second      open-loop load with independent document IDs
+  --concurrent-recovery         enable concurrent observer recovery in Redis lanes
   --details                     time Redis queue wait, delivery, getDoc and snapshot work
   --queries                     separate Mongo profiler run
   --gc                          churn with post-GC heap checkpoints
@@ -82,6 +84,7 @@ const config = {
   warmup: integer("warmup", small ? 2 : 20, 0, 10000),
   operations: integer("operations", small ? 4 : 100, 1, 10000),
   rate: args.rate ? integer("rate", 0, 1, 10000) : 0,
+  concurrentRecovery: !!args["concurrent-recovery"],
   details: !!args.details,
   queries: !!args.queries,
   gc: !!args.gc,

@@ -83,6 +83,8 @@ Note: Even if you use `namespace`, making a change to an `_id` from Users will s
 
 For a cursor with a positive `skip` and no limit, each persistent notification delivered to the observer triggers a Mongo query for the IDs in its current window. Even removing a skipped row can move another row out of view. Large windows increase the number of IDs read per notification. Use an explicit sort with a unique tie-breaker such as `_id` when the application needs repeatable membership.
 
+When a sorted window with `limit: 1` or `limit: 2` uses a simple inclusion projection, Redis Oplog can fetch a replacement row's projected fields in the same Mongo query that selects its ID. The refill uses the values from that read. If another writer updates the row immediately afterward, a separate per-ID lookup could have seen a newer value. Subsequent notifications update the observer as usual. The library keeps the separate per-ID lookup for larger windows, other projections, collection transforms, overridden collection read methods and registered collection-hooks `find` or `findOne` hooks. This optimization is automatic and independent of the recovery setting.
+
 ### Allowed Options For Mutations
 
 ```

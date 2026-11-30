@@ -79,12 +79,12 @@ npm run bench -- --queries --details --operations 20
 ## Comparing the recovery and window changes
 
 ```sh
-npm run bench -- --base 7680677 --pairs 5 --scenario contention,window,shared,recovery --clients 4 --documents 32 --warmup 5 --operations 25
+npm run bench -- --base 7680677 --pairs 5 --concurrent-recovery --scenario contention --clients 4 --documents 32 --warmup 5 --operations 25
 npm run bench -- --base 7680677 --pairs 1 --details --queries --operations 20
 npm run bench -- --base 7680677 --pairs 5 --scenario shared,window --clients 4 --documents 32 --warmup 25 --operations 250
 ```
 
-For recovery, compare `deliveredDuringHold` with the operation count and inspect `independentDeliveryMs.p95`. The contention workload's overall duration includes reconnect and the deliberate hold. The browser suite also keeps the snapshot open until a different channel delivers, so a slow machine can verify ordering without a millisecond threshold.
+The runner uses the library's serial recovery default. Pass `--concurrent-recovery` to opt Redis lanes into concurrent observer recovery on versions supporting it. For recovery, compare `deliveredDuringHold` with the operation count and inspect `independentDeliveryMs.p95`. The contention workload's overall duration includes reconnect and the deliberate hold. The opt-in browser suite also keeps the snapshot open until a different channel delivers, so a slow machine can verify ordering without a millisecond threshold.
 
 For the window, compare Mongo reads alongside DDP changes and bytes. The candidate can reuse a projected row from the membership query for a one- or two-row window. Collections with transforms, custom read methods or active collection-hooks read hooks use the existing per-ID refill. The `shared` workload provides a control with the same projection and no window.
 

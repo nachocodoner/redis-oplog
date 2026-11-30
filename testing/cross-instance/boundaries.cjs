@@ -202,17 +202,22 @@ module.exports = async function boundaries(browser, readerUrl, writerUrl, mode) 
                 await startProbe(id);
                 await waitFor('independent notification reached reader',
                     async () => (await status()).received.includes('probe/' + id), true);
-                // Keep the snapshot held until the other channel reaches the browser.
-                // A globally serialized receiver cannot satisfy this ordering.
-                const heldMs = await finishProbe();
+                const concurrent = process.env.TEST_CONCURRENT_OBSERVER_RECOVERY === '1';
+                let heldMs;
+                if (concurrent) {
+                    heldMs = await finishProbe();
+                } else {
+                    assert.equal(await client.evaluate(() => channelSample.elapsed), null);
+                }
                 await reader('releaseReload');
+                if (!concurrent) heldMs = await finishProbe();
                 await waitFor('one completed recovery', async () => (await status()).completed, 1);
                 samples.push({ baselineMs, heldMs });
             } finally {
                 await reader('clearReloadGate');
             }
         }
-        console.log('Independent channel latency (ms) before snapshot release', JSON.stringify(samples));
+        console.log('Independent channel latency (ms)', JSON.stringify(samples));
     }
 
     async function repeatedDisconnect(afterRead) {

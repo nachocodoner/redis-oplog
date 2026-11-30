@@ -98,6 +98,7 @@ export async function withFixture(lane, config, run) {
       ...process.env,
       BIND_IP: "127.0.0.1",
       BENCH_PORT: String(ports.redis),
+      BENCH_CONCURRENT_RECOVERY: config.concurrentRecovery ? "1" : "0",
       METEOR_NO_RELEASE_CHECK: "1",
       DO_NOT_TRACK: "1",
       METEOR_REACTIVITY_ORDER: "changeStreams,oplog,polling",

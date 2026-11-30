@@ -17,13 +17,23 @@ Object.assign(Config.redisExtras.events, {
 });
 ```
 
-The listener refreshes up to four observers concurrently. Each observer orders its snapshot with incoming notifications and optimistic store updates across all its channels. Observers on separate channels can continue delivering while a snapshot is in flight.
+Recovery uses the listener's existing ordered queue by default. A slow Mongo snapshot can delay Redis notifications for other observers on that Meteor process. To let independent observers continue delivering, set this option in Meteor settings when starting the application.
+
+```json
+{
+  "redisOplog": {
+    "concurrentObserverRecovery": true
+  }
+}
+```
+
+The same option is accepted by `RedisOplog.init`. With it enabled, up to four observer snapshots per listener can read Mongo concurrently. Each observer still orders its snapshot with notifications and optimistic store updates across its channels. Callbacks on separate observers can run in a different order, and Mongo can see more simultaneous reads during reconnect. Keep the default if your app coordinates side effects through the relative timing of those callbacks. The `connect` hook waits for all active observers in both modes.
 
 If an established observer's Mongo read fails during recovery, the listener continues refreshing other observers. It retries the failed observer after `retryIntervalMs` while the observer remains attached. The configured connect hook waits for recovery to finish.
 
 ## Observer startup
 
-An observer that opens a new Redis channel waits for its SUBSCRIBE acknowledgement before reading MongoDB. An unavailable broker can therefore delay subscription readiness, and a rejected subscription command fails the observation. Equivalent queries share startup. Notifications received during the initial read are applied in order as the observer becomes live.
+An observer that opens a new Redis channel waits for its SUBSCRIBE acknowledgement before reading MongoDB. An unavailable broker can therefore delay subscription readiness, and a rejected subscription command fails the observation. Equivalent queries share startup. Notifications received during the initial read are applied in order as the observer becomes live. With concurrent recovery enabled, independent observers can also deliver during this replay. Ordinary Redis deliveries use the listener queue when no startup replay or recovery snapshot is pending for their observers.
 
 Redis Pub/Sub has no replay. Reconciliation can restore changes persisted in MongoDB. A synthetic notification sent while the listener was offline can be lost. Keep automatic resubscription enabled for this recovery behavior.
 

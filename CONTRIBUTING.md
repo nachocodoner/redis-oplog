@@ -51,7 +51,7 @@ meteor node ../testing/cross-instance/run.cjs
 
 The runner launches Chromium through the Puppeteer installation above. Each run starts its own Redis on a free loopback port and its own Meteor MongoDB. Only the reader’s Redis connection is interrupted. Logs and the temporary app are retained on failure.
 
-The default run checks remote CRUD, inserts and removals during initial observation, shared startup and retry after a failed query, and repeated Redis listener interruptions. It holds a recovery snapshot open until an update on a separate channel reaches the browser. For the focused delete-during-recovery test use `--reload-overlap`, or use `--reload-control` to write after recovery.
+The default run checks remote CRUD, inserts and removals during initial observation, shared startup, retry after a failed query and repeated listener interruptions. An independent Redis update waits for the held snapshot to be released. Repeat the command with `TEST_CONCURRENT_OBSERVER_RECOVERY=1` to exercise the opt-in behavior. That run keeps the snapshot open until the independent update reaches the browser. For the focused delete-during-recovery test use `--reload-overlap`, or use `--reload-control` to write after recovery.
 
 The following commands run just the initial subscription or the repeated reconnect regressions from the same test app.
 

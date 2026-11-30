@@ -26,6 +26,7 @@ RedisOplog.init({
     ? { path: socket }
     : { host: "127.0.0.1", port: Number(process.env.BENCH_PORT) },
   retryIntervalMs: 50,
+  concurrentObserverRecovery: process.env.BENCH_CONCURRENT_RECOVERY === "1",
   redisExtras: {
     events: {
       connect() {

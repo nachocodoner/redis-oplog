@@ -10,6 +10,7 @@ let reloadGate, initialGate, resubscribeGate;
 RedisOplog.init({
     redis: readerSocket ? { path: readerSocket } : { host: '127.0.0.1', port: Number(process.env.TEST_REDIS_PORT) },
     retryIntervalMs: 100,
+    concurrentObserverRecovery: process.env.TEST_CONCURRENT_OBSERVER_RECOVERY === '1',
     redisExtras: {
         events: {
             connect() {
