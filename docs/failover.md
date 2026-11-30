@@ -17,6 +17,8 @@ Object.assign(Config.redisExtras.events, {
 });
 ```
 
+The listener refreshes up to four observers concurrently. Each observer orders its snapshot with incoming notifications and optimistic store updates across all its channels. Observers on separate channels can continue delivering while a snapshot is in flight.
+
 If an established observer's Mongo read fails during recovery, the listener continues refreshing other observers. It retries the failed observer after `retryIntervalMs` while the observer remains attached. The configured connect hook waits for recovery to finish.
 
 ## Observer startup

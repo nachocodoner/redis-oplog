@@ -94,6 +94,33 @@ describe('Sorted observers', function () {
         }
     });
 
+    for (const customization of ['transform', 'findOne hook']) {
+        it('retains the collection ' + customization + ' when refilling a projected one-row window', async function () {
+            const name = 'window_refill_' + (customization === 'transform' ? 'transform' : 'hook');
+            const options = customization === 'transform'
+                ? { transform(doc) { return { ...doc, label: doc.label.toUpperCase() }; } }
+                : {};
+            const collection = Mongo.getCollection(name) || new Mongo.Collection(name, options);
+            const hook = customization === 'findOne hook' && collection.after.findOne((user, selector, options, doc) => {
+                if (doc?.label) doc.label = doc.label.toUpperCase();
+            });
+            let handle;
+            try {
+                await collection.rawCollection().deleteMany({});
+                await collection.rawCollection().insertMany([{ _id: 'a', label: 'one' }, { _id: 'b', label: 'two' }]);
+                const added = new Map();
+                const cursor = collection.find({}, { fields: { label: 1 }, sort: { _id: 1 }, limit: 1 });
+                handle = await cursor.observeChanges({ added(id, fields) { added.set(id, fields); } });
+                await collection.removeAsync('a', { optimistic: true });
+                assert.deepEqual(added.get('b'), { label: 'TWO' });
+            } finally {
+                if (handle) await handle.stop();
+                if (hook) hook.remove();
+                await collection.rawCollection().deleteMany({});
+            }
+        });
+    }
+
     it('advances a combined skip/limit window when a skipped row leaves the selector', async function () {
         for (const [rank, _id] of ['a', 'b', 'c'].entries()) {
             await rows.insertAsync({ _id, rank, active: true }, { pushToRedis: false });

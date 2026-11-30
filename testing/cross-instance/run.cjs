@@ -2,10 +2,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const net = require('node:net');
-const { randomInt } = require('node:crypto');
-const { execFileSync, spawn } = require('node:child_process');
-const { setTimeout: delay } = require('node:timers/promises');
+const { execFileSync } = require('node:child_process');
+const { availablePorts, createServices, copyLocalPackage } = require('./services.cjs');
 const { createRequire } = require('node:module');
 const exercise = require('./exercise.cjs');
 const boundaries = require('./boundaries.cjs');
@@ -14,79 +12,12 @@ const template = process.cwd();
 const root = path.resolve(__dirname, '../..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'redis-oplog-observers-'));
 const app = path.join(temp, 'app');
-const children = [];
+const { start, until, stop } = createServices(app, temp);
 let browser;
-
-async function availablePorts(count = 4) {
-    for (let attempt = 0; attempt < 20; attempt++) {
-        const base = randomInt(20000, 50000);
-        const sockets = [];
-        try {
-            for (let offset = 0; offset < count; offset++) {
-                const server = net.createServer();
-                sockets.push(server);
-                await new Promise((resolve, reject) => {
-                    server.once('error', reject).listen(base + offset, '127.0.0.1', resolve);
-                });
-            }
-            return { reader: base, writer: base + 2, redis: base + count - 1 };
-        } catch (error) {
-            if (error.code !== 'EADDRINUSE') throw error;
-        } finally {
-            for (const socket of sockets) if (socket.listening) socket.close();
-        }
-    }
-    throw new Error('Could not find consecutive free loopback ports');
-}
-
-function start(label, executable, args, env) {
-    const log = fs.openSync(path.join(temp, label + '.log'), 'w');
-    try {
-        const child = spawn(executable, args, {
-            cwd: app, env, stdio: ['ignore', log, log], detached: true,
-        });
-        child.on('error', error => { child.startError = error; });
-        children.push({ child, label });
-    } finally {
-        fs.closeSync(log);
-    }
-}
-
-async function until(label, ready) {
-    const deadline = Date.now() + 180000;
-    while (Date.now() < deadline) {
-        for (const { child, label: service } of children) {
-            if (child.startError) throw child.startError;
-            if (child.exitCode !== null || child.signalCode) throw new Error(service + ' exited');
-        }
-        if (ready()) return;
-        await delay(100);
-    }
-    throw new Error('Timed out starting ' + label);
-}
-
-function signalGroups(signal) {
-    for (const { child } of children.slice().reverse()) {
-        if (!child.pid) continue;
-        try { process.kill(-child.pid, signal); }
-        catch (error) { if (error.code !== 'ESRCH') throw error; }
-    }
-}
 
 async function shutDown() {
     try { if (browser) await browser.close(); }
-    finally {
-        signalGroups('SIGTERM');
-        await delay(500);
-        signalGroups('SIGKILL');
-    }
-}
-
-function copyLocalPackage(localPackage) {
-    fs.mkdirSync(localPackage, { recursive: true });
-    for (const name of ['package.js', 'README.md', 'redis-oplog.js', 'redis-oplog.client.js', 'lib', '.npm/package/npm-shrinkwrap.json']) {
-        fs.cpSync(path.join(root, name), path.join(localPackage, name), { recursive: true });
-    }
+    finally { await stop(); }
 }
 
 async function main() {
@@ -108,7 +39,7 @@ async function main() {
     }
 
     const localPackage = path.join(app, 'packages/redis-oplog');
-    copyLocalPackage(localPackage);
+    copyLocalPackage(root, localPackage);
     for (const side of ['client', 'server']) {
         fs.mkdirSync(path.join(app, side));
         fs.copyFileSync(path.join(__dirname, side + '.js'), path.join(app, side, 'main.js'));

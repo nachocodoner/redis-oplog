@@ -51,7 +51,7 @@ meteor node ../testing/cross-instance/run.cjs
 
 The runner launches Chromium through the Puppeteer installation above. Each run starts its own Redis on a free loopback port and its own Meteor MongoDB. Only the reader’s Redis connection is interrupted. Logs and the temporary app are retained on failure.
 
-The default run checks remote CRUD, inserts and removals during initial observation, shared startup and retry after a failed query, and repeated Redis listener interruptions. It also times an update on a separate collection while a recovery query is held for 250 ms. For the focused delete-during-recovery test use `--reload-overlap`, or use `--reload-control` to write after recovery.
+The default run checks remote CRUD, inserts and removals during initial observation, shared startup and retry after a failed query, and repeated Redis listener interruptions. It holds a recovery snapshot open until an update on a separate channel reaches the browser. For the focused delete-during-recovery test use `--reload-overlap`, or use `--reload-control` to write after recovery.
 
 The following commands run just the initial subscription or the repeated reconnect regressions from the same test app.
 
@@ -79,6 +79,10 @@ meteor node ../testing/cross-instance/run.cjs --core-parity /path/to/meteor
 The runner extracts the release's Mongo package into a temporary directory and runs its `observeChanges -` Tinytests on the server and in Chromium. It runs native Meteor first, then repeats with this local Redis Oplog package and a disposable Redis instance. A separate assertion checks the active driver in each lane. The runner compares the case inventories, verifies compiled source hashes and requires all 16 server and 11 browser cases to pass in each lane. The printed failure directory contains the browser and server logs and, when both lanes finish, `core-results.json`. [Results](docs/reactivity-audit.md#meteor-361-observer-compatibility)
 
 To repeat the Redis 8.12.0 checks, put its `src` or `bin` directory first on `PATH`. The package suite uses the Redis listening at the fixture's configured port. The two-process and core commands each start a private `redis-server` from that path. The 3.6.1 CI job builds the official archive, checks its SHA-256 and verifies the running server's version with `INFO server`. [Workflow](.github/workflows/test.yml) · [Upstream archive checksums](https://github.com/redis/redis-hashes)
+
+### Local performance benchmarks
+
+Run `meteor npm --prefix bench ci --ignore-scripts` and `npm run bench` from the repository root. Use the paired mode to compare an optimization with a Git revision or Meteor's native driver. [Workloads, metrics and reproduction commands](bench/README.md)
 
 ## Financial contributions
 

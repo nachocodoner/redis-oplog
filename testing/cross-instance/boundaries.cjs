@@ -1,5 +1,4 @@
 const assert = require('node:assert/strict');
-const { setTimeout: delay } = require('node:timers/promises');
 const waitFor = require('./wait-for.cjs');
 
 module.exports = async function boundaries(browser, readerUrl, writerUrl, mode) {
@@ -203,18 +202,17 @@ module.exports = async function boundaries(browser, readerUrl, writerUrl, mode) 
                 await startProbe(id);
                 await waitFor('independent notification reached reader',
                     async () => (await status()).received.includes('probe/' + id), true);
-                // Inject a known delay for measurement. Delivery and recovery have separate acknowledgements.
-                await delay(250);
-                const beforeRelease = await client.evaluate(() => channelSample.elapsed !== null);
-                await reader('releaseReload');
+                // Keep the snapshot held until the other channel reaches the browser.
+                // A globally serialized receiver cannot satisfy this ordering.
                 const heldMs = await finishProbe();
+                await reader('releaseReload');
                 await waitFor('one completed recovery', async () => (await status()).completed, 1);
-                samples.push({ baselineMs, heldMs, beforeRelease });
+                samples.push({ baselineMs, heldMs });
             } finally {
                 await reader('clearReloadGate');
             }
         }
-        console.log('Independent channel latency (ms), 250 ms injected hold', JSON.stringify(samples));
+        console.log('Independent channel latency (ms) before snapshot release', JSON.stringify(samples));
     }
 
     async function repeatedDisconnect(afterRead) {
