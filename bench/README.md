@@ -90,7 +90,19 @@ For the window, compare Mongo reads alongside DDP changes and bytes. The candida
 
 On Meteor 3.6.1, MongoDB 8.0.29 and Redis 6.2.7, the profiled comparison ran all 19 workloads with two subscribers, eight documents and 20 measured operations each. The candidate used 60 Mongo reads for the window, down from 80. The shared control used 40 in both runs. Both window runs emitted 140 DDP messages totaling 8,092 bytes and 40 Redis publications. Across all 19 workloads, DDP message counts, DDP bytes and Redis publication counts matched the baseline.
 
-Five alternating unprofiled pairs compared `7680677` with candidate package digest `96bb9f5ec505`, using four subscribers, 32 documents and 25 measured operations per workload per run.
+### Measurements with the beta defaults
+
+The commands above compare `7680677` with `42f7042` (package digest `b4dc20f1a9eb`). The timing runs used five alternating pairs of fresh processes. Percentages are median paired changes.
+
+| Workload and setting | Local result |
+| --- | --- |
+| Independent Redis notification during a 50 ms held reconnect snapshot, concurrent recovery enabled | Delivery p95 fell **89.9%**. The median run p95 fell from 58.9 ms to 5.9 ms. All 125 updates reached the independent subscribers before release, compared with zero of 125 on the baseline. With the beta default, all 20 updates in the profiled run arrived after release. |
+| Sorted projected window, default settings | **25% fewer Mongo reads** (80 to 60). At 250 updates per run, throughput rose **14.0%**, application CPU per update fell **9.7%** and delivery p95 fell **10.7%**. All five pairs improved on all three timing metrics. |
+| Shared query without a window, default settings | Reads stayed at 40 for 20 updates. Median paired changes were +2.9% throughput, +3.8% application CPU per update and -1.2% delivery p95. The timing differences varied in direction across pairs. |
+
+### Initial measurements before recovery became opt-in
+
+Five alternating unprofiled pairs compared `7680677` with `331079f` (package digest `96bb9f5ec505`), using four subscribers, 32 documents and 25 measured operations per workload per run.
 
 | Measurement | Local result |
 | --- | --- |
