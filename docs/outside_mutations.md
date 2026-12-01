@@ -94,3 +94,5 @@ getRedisPusher().publish('tasks', EJSON.stringify({
 }));
 ```
 
+
+For an update, the `f` array lists the changed field paths. A rename affects both its source and destination. When the complete set is unknown, send an empty array or omit `f` so a limited observer rechecks its window. For document replacements the package also sends `r: true` alongside the replacement's field names. Older consumers can still read those names. Updated consumers account for fields the replacement removed.
