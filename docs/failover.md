@@ -17,7 +17,11 @@ Object.assign(Config.redisExtras.events, {
 });
 ```
 
-Recovery uses the listener's existing ordered queue by default. A slow Mongo snapshot can delay Redis notifications for other observers on that Meteor process. To let independent observers continue delivering, set this option in Meteor settings when starting the application.
+### Concurrent observer recovery
+
+`concurrentObserverRecovery` defaults to `false`. Each listener refreshes one observer at a time on its ordered queue. Enable concurrency when a slow MongoDB read during reconnect delays time-sensitive updates on an independent publication. For example, a chat badge on its own channel can update while a dashboard publication reloads a large result set.
+
+To enable it at startup, add the option to the server's Meteor settings.
 
 ```json
 {
@@ -27,7 +31,11 @@ Recovery uses the listener's existing ordered queue by default. A slow Mongo sna
 }
 ```
 
-The same option is accepted by `RedisOplog.init`. With it enabled, up to four observer snapshots per listener can read Mongo concurrently. Each observer still orders its snapshot with notifications and optimistic store updates across its channels. Callbacks on separate observers can run in a different order, and Mongo can see more simultaneous reads during reconnect. Keep the default if your app coordinates side effects through the relative timing of those callbacks. The `connect` hook waits for all active observers in both modes.
+For applications that initialize the package in code, pass `concurrentObserverRecovery: true` alongside the existing options in `RedisOplog.init`. Omit the option or set it to `false` at startup to use serial recovery.
+
+Each listener can run up to four recovery reads at once. If several Meteor processes reconnect together, their reads add up. Keep serial recovery when MongoDB has little spare capacity during reconnects or when application side effects depend on the relative callback order across observers. With concurrency enabled, an independent observer can deliver first even if its notification arrived later.
+
+Both modes coordinate an observer's snapshot with live notifications and optimistic writes across its channels. If a collection read hook awaits an optimistic mutation whose local notification must queue behind observer work, the mutation can return to the hook after the Mongo write. The observer delivers the queued change once the earlier work finishes. The configured `connect` hook waits for all active observers to finish recovery in either mode.
 
 If an established observer's Mongo read fails during recovery, the listener continues refreshing other observers. It retries the failed observer after `retryIntervalMs` while the observer remains attached. The configured connect hook waits for recovery to finish.
 

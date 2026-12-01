@@ -97,4 +97,5 @@ jobs:
         working-directory: ./test
         run: |
           meteor node ../testing/cross-instance/run.cjs
+          TEST_CONCURRENT_OBSERVER_RECOVERY=1 meteor node ../testing/cross-instance/run.cjs
           meteor node ../testing/cross-instance/run.cjs --core-parity ../meteor-core

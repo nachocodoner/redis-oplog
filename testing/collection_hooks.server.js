@@ -1,7 +1,68 @@
 import { assert } from 'chai';
 import { Mongo } from 'meteor/mongo';
+import manager from 'meteor/cultofcoders:redis-oplog/lib/redis/RedisSubscriptionManager';
 
 describe('Collection hooks and Redis observers', function () {
+    it('delivers an optimistic write from a read hook behind a concurrent recovery snapshot', async function () {
+        this.timeout(10000);
+        const name = 'nested_write_during_recovery';
+        const rows = Mongo.getCollection(name) || new Mongo.Collection(name);
+        const raw = rows.rawCollection();
+        await raw.deleteMany({});
+        await raw.insertOne({ _id: 'row', value: 0 });
+
+        const visible = new Map();
+        const events = [];
+        let removed;
+        const removal = new Promise(resolve => { removed = resolve; });
+        const handle = await rows.find({}).observeChanges({
+            added(id, fields) { visible.set(id, fields.value); },
+            changed(id, fields) { visible.set(id, fields.value); events.push('changed'); },
+            removed(id) { visible.delete(id); events.push('removed'); removed(); },
+        });
+        const subscriber = handle._multiplexer._observeDriver.redisSubscriber;
+        const cursor = subscriber.observableCollection.cursor;
+        const fetch = cursor.fetchAsync;
+        const previousMode = manager.concurrentObserverRecovery;
+        const hook = rows.after.findOne(async (userId, selector, options, doc) => {
+            if (doc?._id === 'row') await rows.removeAsync('row', { optimistic: true });
+        });
+        let enter, release, timer;
+        const reading = new Promise(resolve => { enter = resolve; });
+        const held = new Promise(resolve => { release = resolve; });
+        try {
+            manager.concurrentObserverRecovery = true;
+            cursor.fetchAsync = async function () {
+                const docs = await fetch.call(this);
+                enter();
+                await held;
+                return docs;
+            };
+            const recovery = manager.recover(subscriber);
+            await reading;
+            await raw.updateOne({ _id: 'row' }, { $set: { value: 1 } });
+            const update = manager.process(name, { e: 'u', d: { _id: 'row' }, f: ['value'] }, true);
+            release();
+            await Promise.race([
+                Promise.all([recovery, update, removal]),
+                new Promise((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('Nested optimistic removal did not reach the observer')), 5000);
+                }),
+            ]);
+            assert.deepEqual(events, ['changed', 'removed']);
+            assert.equal(visible.size, 0);
+            assert.equal(await raw.countDocuments({}), 0);
+        } finally {
+            clearTimeout(timer);
+            release();
+            manager.concurrentObserverRecovery = previousMode;
+            cursor.fetchAsync = fetch;
+            hook.remove();
+            await handle.stop();
+            await raw.deleteMany({});
+        }
+    });
+
     for (const [route, options] of [
         ['collection', {}],
         ['channel', { channel: 'hooks-channel' }],

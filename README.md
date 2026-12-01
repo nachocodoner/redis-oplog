@@ -117,7 +117,7 @@ Find out how you can use the advantages of Redis Oplog to make your app very per
 
 ### [Redis Failover](docs/failover.md)
 
-Find out how you can hook into redis events to customize, when it fails.
+Redis Oplog refreshes observers serially after reconnect. If a slow publication delays independent live updates and MongoDB has capacity for parallel reads, you can enable `redisOplog.concurrentObserverRecovery` at startup. [Configuration and callback ordering](docs/failover.md#concurrent-observer-recovery)
 
 ### [Redis Vent](docs/vent.md)
 

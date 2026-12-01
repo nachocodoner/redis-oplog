@@ -62,6 +62,16 @@ We re-use publications that are the same, and redis channels that are the same. 
 For example if you have a Blog Post with Comments displayed reactively, then all users that are subscribed to the comments for your blog post,
 will share the same "watcher".
 
+### Observer startup and recovery
+
+A new observer subscribes to its Redis channels before it reads MongoDB. It buffers notifications during that first read, then applies them in order. When Redis reconnects, the listener waits for resubscription and refreshes each active observer from MongoDB. These steps happen automatically.
+
+By default, the listener runs recovery snapshots on the same queue as incoming Redis notifications. If a slow publication delays updates to independent publications during reconnect, an application can enable `concurrentObserverRecovery`. The listener can then refresh up to four observers at once. Each observer still processes its snapshot and queued notifications in order across all its channels. [Recovery settings and trade-offs](failover.md#concurrent-observer-recovery)
+
+### Refilling a sorted window
+
+When a write changes which rows belong in a sorted result, Redis Oplog queries MongoDB for the new window. For example, removing the most recent item can bring the next item into a `limit: 1` publication. With a simple inclusion projection, the same query can return the replacement's fields and save a second read. Redis Oplog selects this path automatically for eligible one- and two-row windows. [Window eligibility and read timing](finetuning.md#sorted-query-windows)
+
 ### Direct Processing
 
 There is another special use-case for listening to changes, and it is related to cursor that are filtered by _ids. We call this "Direct Processing"

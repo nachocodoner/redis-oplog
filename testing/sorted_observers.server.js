@@ -121,6 +121,28 @@ describe('Sorted observers', function () {
         });
     }
 
+    it('uses a prototype-wide findOneAsync wrapper to refill a projected window', async function () {
+        await rows.rawCollection().insertMany([{ _id: 'a', label: 'one' }, { _id: 'b', label: 'two' }]);
+        const prototype = Mongo.Collection.prototype;
+        const findOne = prototype.findOneAsync;
+        const added = new Map();
+        let handle;
+        try {
+            prototype.findOneAsync = async function (...args) {
+                const doc = await findOne.apply(this, args);
+                if (this === rows && doc?.label) doc.label = doc.label.toUpperCase();
+                return doc;
+            };
+            const cursor = rows.find({}, { sort: { _id: 1 }, limit: 1, fields: { label: 1 } });
+            handle = await cursor.observeChanges({ added(id, fields) { added.set(id, fields); } });
+            await rows.removeAsync('a', { optimistic: true });
+            assert.deepEqual(added.get('b'), { label: 'TWO' });
+        } finally {
+            prototype.findOneAsync = findOne;
+            if (handle) await handle.stop();
+        }
+    });
+
     it('advances a combined skip/limit window when a skipped row leaves the selector', async function () {
         for (const [rank, _id] of ['a', 'b', 'c'].entries()) {
             await rows.insertAsync({ _id, rank, active: true }, { pushToRedis: false });
